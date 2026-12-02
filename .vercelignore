@@ -1,0 +1,6 @@
+# Never upload these to Vercel: private settings (API keys, owner key) and local-only files.
+.env
+.env.*
+node_modules
+dev-server.js
+.vercel

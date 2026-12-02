@@ -1,0 +1,14 @@
+{
+  "name": "glass",
+  "private": true,
+  "description": "glass. \u2014 a daily hand-tracking sensory game. Static index.html plus Vercel functions in api/.",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0"
+  },
+  "scripts": {
+    "dev": "node dev-server.js"
+  }
+}
