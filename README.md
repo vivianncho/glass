@@ -49,7 +49,7 @@ Hand tracking uses [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediap
 - `LAUNCH`: the date of Day #1. Set this to your launch day.
 - `CATALOG`: the hand-made daily games, one per day in order. Each entry picks a mode, a theme (colours *and* rules such as `koiN`, `wrapSize`, `strings`, `rushTime`, `toughness`, `starHints`) and a goal. After it runs out, `GEN_RULES` generates new days. Add entries to the end; changing earlier ones changes past days.
 - `FREE_DAILY`: whether today's game is free for everyone (recommended: it's what builds the daily habit).
-- `SUBSCRIBE_URL` and `PRICE`: the checkout link and the price shown on the paywall.
+- `PLANS` and `TRIAL_DAYS`: the glass.timul+ plans on the upgrade screen ($19.99/year, picked by default, or $2.99/month, with a 7-day free trial). Paste a Stripe Payment Link into each plan's `url` (set the trial in Stripe too) to take payments.
 - `STATS_URL`: where finish times and scores are sent for the player comparison (default `/api/result`).
 - `IDEAS_URL`: the Idea Box endpoint (default `/api/suggest`).
 

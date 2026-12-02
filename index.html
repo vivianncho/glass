@@ -282,7 +282,17 @@
   .modal ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; font-weight: 700; margin: 6px 0 4px; }
   .modal li { display: flex; gap: 10px; align-items: center; }
   .modal li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #8fd6ff; flex: none; }
-  .price { font-size: 24px; font-weight: 900; margin-top: 4px; }
+  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+  .plan { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 22px 14px 14px; border-radius: 16px; text-align: left;
+    background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.14); transition: all .15s; }
+  .plan:hover { background: rgba(255,255,255,.1); }
+  .plan.on { border-color: var(--accent); background: rgba(143,214,255,.12); box-shadow: 0 0 0 4px rgba(143,214,255,.12); }
+  .plan b { font-size: 15px; font-weight: 800; }
+  .plan .pprice { font-size: 24px; font-weight: 900; letter-spacing: -.02em; }
+  .plan .pprice small { font-size: 13px; font-weight: 700; opacity: .65; letter-spacing: 0; }
+  .plan .pnote { font-size: 12px; opacity: .6; font-weight: 600; }
+  .plan .ptag { position: absolute; top: -10px; left: 12px; padding: 3px 9px; border-radius: 999px; background: var(--accent); color: #0a0e1a; font-size: 11px; font-weight: 900; white-space: nowrap; }
+  .pfine { font-size: 12px; opacity: .6; font-weight: 600; text-align: center; line-height: 1.45; }
   .modal .big { align-self: stretch; }
   .btnrow { display: flex; justify-content: center; gap: 6px; }
   .ghost { font-weight: 700; opacity: .7; padding: 10px 12px; }
@@ -547,8 +557,17 @@
     <li>New games and themes every week</li>
     <li>Support an independent project</li>
   </ul>
-  <div class="price" id="price"></div>
-  <button id="subscribe" class="big">Subscribe</button>
+  <div class="plans" role="radiogroup" aria-label="Choose a plan">
+    <button type="button" class="plan" data-plan="year" role="radio">
+      <span class="ptag">Best value · save 44%</span>
+      <b>Yearly</b><span class="pprice">$19.99<small> / year</small></span><small class="pnote">Just $1.67 a month</small>
+    </button>
+    <button type="button" class="plan" data-plan="month" role="radio">
+      <b>Monthly</b><span class="pprice">$2.99<small> / month</small></span><small class="pnote">Cancel anytime</small>
+    </button>
+  </div>
+  <button id="subscribe" class="big">Start 7-day free trial</button>
+  <p class="pfine" id="pwFine"></p>
   <div class="btnrow"><button id="pwClose" class="ghost">Maybe later</button></div>
 </div></div>
 
@@ -3993,8 +4012,12 @@ cv.addEventListener('pointerleave', () => { mouse.present = false; mouse.down = 
 const LAUNCH = '2026-11-17';     // the date of Day #1 — set this to your launch day
 const FREE_DAILY = true;
 const FREE_PAST_DAYS = 7;          // past games from the last week are free for everyone; older ones need glass.timul+         // today's game is free for everyone (the habit hook)
-const SUBSCRIBE_URL = '';        // paste a Stripe Payment Link (or similar) here
-const PRICE = '$3.99 / month';
+// glass.timul+ plans. Paste a Stripe Payment Link for each plan (with a 7-day trial set in Stripe) to take payments.
+const PLANS = {
+  year: { price: '$19.99 / year', url: '' },
+  month: { price: '$2.99 / month', url: '' },
+};
+const TRIAL_DAYS = 7;
 const STATS_URL = '/api/result'; // the serverless function in api/result.js (see README)
 const IDEAS_URL = '/api/suggest'; // the Idea Box, api/suggest.js
 const BUILD_URL = '/api/build';  // turns a drawn idea into a real game with Claude, api/build.js
@@ -4486,7 +4509,14 @@ setInterval(() => {
   if ($('#home').classList.contains('hidden')) return;
   if (todayInfo().key !== homeKey) { showHome(); refreshBox(); } else updateNext();
 }, 20000);
-function openPaywall(reason) { $('#price').textContent = PRICE; $('#pwSub').textContent = reason || 'Unwind with every game, any day.'; $('#paywall').classList.remove('hidden'); }
+let plan = 'year'; // the yearly plan is picked by default: better value, and one payment fee a year
+function pickPlan(p) {
+  plan = p;
+  document.querySelectorAll('[data-plan]').forEach(b => { const on = b.dataset.plan === p; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  $('#pwFine').textContent = `Free for ${TRIAL_DAYS} days, then ${PLANS[p].price}. Cancel anytime before the trial ends and you won’t be charged.`;
+}
+document.querySelectorAll('[data-plan]').forEach(b => b.addEventListener('click', () => pickPlan(b.dataset.plan)));
+function openPaywall(reason) { pickPlan(plan); $('#pwSub').textContent = reason || 'Unwind with every game, any day.'; $('#paywall').classList.remove('hidden'); }
 
 $('#playToday').addEventListener('click', () => {
   const t = todayInfo();
@@ -4494,7 +4524,7 @@ $('#playToday').addEventListener('click', () => {
 });
 $('#freePlay').addEventListener('click', () => startSession(null));
 $('#plusBtn').addEventListener('click', () => { if (!isPlus()) openPaywall(); });
-$('#subscribe').addEventListener('click', () => { if (SUBSCRIBE_URL) window.open(SUBSCRIBE_URL, '_blank'); else toast('Payments aren’t connected yet'); });
+$('#subscribe').addEventListener('click', () => { const u = PLANS[plan].url; if (u) window.open(u, '_blank'); else toast('Payments aren’t connected yet. Coming soon!'); });
 $('#pwClose').addEventListener('click', () => $('#paywall').classList.add('hidden'));
 $('#paywall').addEventListener('click', e => { if (e.target.id === 'paywall') $('#paywall').classList.add('hidden'); });
 $('#homeBtn').addEventListener('click', showHome);
