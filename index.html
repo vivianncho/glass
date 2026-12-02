@@ -501,6 +501,10 @@
           <div class="cta"><button class="savebtn" id="mBuild">Build now</button><button class="savebtn" id="mRebuild">Rebuild</button><button class="savebtn" id="mTest">Test the draw</button></div>
           <p class="imsg" id="mMsg"></p></div>
         <div class="panel mcard"><div class="kicker"><span>Last 7 days</span><span class="boxn" id="mPlayers"></span></div><div id="mDays"></div></div>
+        <div class="panel mcard"><div class="kicker"><span>All games</span><span class="boxn">unlocked for you</span></div>
+          <p class="pdesc">Jump into any game type, or open Past Games, where every day is unlocked while you’re signed in.</p>
+          <div id="mGames" class="pickgrid"></div>
+          <div class="cta"><button class="savebtn" id="mGoPast">Open Past Games</button></div></div>
         <div class="panel mcard"><div class="kicker"><span>Idea Box</span></div><div id="mIdeas"></div>
           <div class="cta"><button class="savebtn" id="mGoBox">Manage ideas</button></div></div>
       </div>
@@ -3987,7 +3991,7 @@ window.addEventListener('keydown', e => {
   if (!started || e.metaKey || e.ctrlKey) return;
   const k = e.key.toLowerCase();
   const slot = '1234567890-='.indexOf(k);
-  if (slot >= 0 && e.key.length === 1) { if (session && !session.day && isPlus()) { initAudio(); setMode(MODE_KEYS[slot]); } }
+  if (slot >= 0 && e.key.length === 1) { if (session && !session.day && unlocked()) { initAudio(); setMode(MODE_KEYS[slot]); } }
   else if (k === 'v') setAscii(!asciiOn);
   else if (k === 's') snapshot(); else if (k === 'r') toggleRec();
   else if (k === 'm') { initAudio(); if (vol.music > 0) { lastMusic = vol.music; setVol('music', 0); } else setVol('music', lastMusic); }
@@ -4237,6 +4241,8 @@ const fmtDate = (d, o) => d.toLocaleDateString(undefined, o);
 // Real subscriptions need a server check — see README.
 if (new URLSearchParams(location.search).get('plus') === '1') localStorage.setItem('glass.plus', '1');
 const isPlus = () => localStorage.getItem('glass.plus') === '1';
+// every game unlocked: glass.timul+ members, and the owner when signed in (no subscription needed)
+const unlocked = () => isPlus() || (typeof ownerOn === 'function' && ownerOn());
 const isDone = key => localStorage.getItem('glass.done.' + key) === '1';
 const doneCount = () => Object.keys(localStorage).filter(k => k.startsWith('glass.done.')).length;
 const readStreak = () => { try { return JSON.parse(localStorage.getItem('glass.streak')) || { last: '', n: 0, best: 0 }; } catch { return { last: '', n: 0, best: 0 }; } };
@@ -4271,7 +4277,7 @@ function startSession(day) {
   if (day && day.tool) setSandTool(day.tool);
   for (const id of ['#home', '#paywall', '#done']) $(id).classList.add('hidden');
   $('#top').classList.remove('hidden'); $('#bottom').classList.remove('hidden');
-  $('#modes').classList.toggle('hidden', !!day || !isPlus());
+  $('#modes').classList.toggle('hidden', !!day || !unlocked());
   $('#sandTools').classList.toggle('locked', !!day);
   $('#goal').classList.toggle('hidden', !day);
   lastGoalTxt = '';
@@ -4457,10 +4463,11 @@ function showHome() {
   $('#bestStreakN').textContent = Math.max(st.best || 0, streakNow());
   $('#playedN').textContent = doneCount();
   $('#freeIcon').innerHTML = ICON.smash;
-  $('#freeTitle').textContent = isPlus() ? 'Free play' : 'Free play: Smash';
-  $('#freeSub').textContent = isPlus() ? 'Every mode, anytime' : 'Always free, any day';
-  $('#plusBtn').textContent = isPlus() ? 'glass.timul+ member' : 'Get glass.timul+';
-  $('#plusBtn').classList.toggle('owned', isPlus());
+  $('#freeTitle').textContent = unlocked() ? 'Free play' : 'Free play: Smash';
+  $('#freeSub').textContent = unlocked() ? 'Every mode, anytime' : 'Always free, any day';
+  const ownerAll = !isPlus() && ownerOn();
+  $('#plusBtn').textContent = isPlus() ? 'glass.timul+ member' : ownerAll ? 'All unlocked (owner)' : 'Get glass.timul+';
+  $('#plusBtn').classList.toggle('owned', unlocked());
   homeDay = t;
   if (t.fromBox && t.game && !t.test && PICKS[t.key] && myIdeas().some(m => m.id === PICKS[t.key].id)) saveGame(t, { quiet: true }); // your idea won: keep its game
   renderArchive(); updateNext(); syncSaveButtons();
@@ -4471,7 +4478,7 @@ function showHome() {
 }
 function renderArchive() {
   renderSaved();
-  const box = $('#archive'), n0 = dayNum(new Date()), plus = isPlus();
+  const box = $('#archive'), n0 = dayNum(new Date()), plus = unlocked();
   box.innerHTML = '';
   for (let n = n0 - 1; n >= Math.max(1, n0 - 60); n--) {
     const d = dayInfo(n), done = isDone(d.key), b = document.createElement('button');
@@ -4520,10 +4527,10 @@ function openPaywall(reason) { pickPlan(plan); $('#pwSub').textContent = reason 
 
 $('#playToday').addEventListener('click', () => {
   const t = todayInfo();
-  if (FREE_DAILY || isPlus()) playDay(t); else openPaywall();
+  if (FREE_DAILY || unlocked()) playDay(t); else openPaywall();
 });
 $('#freePlay').addEventListener('click', () => startSession(null));
-$('#plusBtn').addEventListener('click', () => { if (!isPlus()) openPaywall(); });
+$('#plusBtn').addEventListener('click', () => { if (!unlocked()) openPaywall(); });
 $('#subscribe').addEventListener('click', () => { const u = PLANS[plan].url; if (u) window.open(u, '_blank'); else toast('Payments aren’t connected yet. Coming soon!'); });
 $('#pwClose').addEventListener('click', () => $('#paywall').classList.add('hidden'));
 $('#paywall').addEventListener('click', e => { if (e.target.id === 'paywall') $('#paywall').classList.add('hidden'); });
@@ -4848,7 +4855,7 @@ function openOwnerSignIn() {
   $('#ownerModal').classList.remove('hidden');
   if (!local) setTimeout(() => $('#ownerKey').focus(), 50);
 }
-function signedIn(key, msg) { OWNER = key; localStorage.setItem('glass.owner', key); $('#ownerModal').classList.add('hidden'); toast(msg); syncOwner(); refreshBox(); setTab('manage'); }
+function signedIn(key, msg) { OWNER = key; localStorage.setItem('glass.owner', key); $('#ownerModal').classList.add('hidden'); toast(msg + ' · every game is unlocked for you'); syncOwner(); refreshBox(); setTab('manage'); refreshHomeCard(); }
 $('#ownerBtn').addEventListener('click', () => ownerOn() ? setTab('manage') : openOwnerSignIn());
 $('#ownerCancel').addEventListener('click', () => $('#ownerModal').classList.add('hidden'));
 $('#ownerModal').addEventListener('click', e => { if (e.target.id === 'ownerModal') $('#ownerModal').classList.add('hidden'); });
@@ -4868,7 +4875,7 @@ $('#ownerForm').addEventListener('submit', async e => {
   } catch { err('Couldn’t reach the server.'); }
   finally { $('#ownerGo').disabled = false; }
 });
-function signOut() { OWNER = ''; localStorage.removeItem('glass.owner'); toast('Signed out'); syncOwner(); refreshBox(); setTab('today'); }
+function signOut() { OWNER = ''; localStorage.removeItem('glass.owner'); toast('Signed out'); syncOwner(); refreshBox(); setTab('today'); refreshHomeCard(); }
 $('#ownerOff').addEventListener('click', signOut);
 $('#ownerSignOut').addEventListener('click', signOut);
 
@@ -4930,6 +4937,11 @@ $('#mBuild').addEventListener('click', () => ownerBuild(false));
 $('#mRebuild').addEventListener('click', () => ownerBuild(true));
 $('#mTest').addEventListener('click', () => { initAudio(); $('#testDraw').click(); });
 $('#mGoBox').addEventListener('click', () => setTab('box'));
+$('#mGoPast').addEventListener('click', () => setTab('past'));
+// one button per game type (names and icons as on the mode bar)
+const GAME_NAMES = Object.fromEntries([...document.querySelectorAll('#modes [data-mode]')].map(b => [b.dataset.mode, b.childNodes[0].textContent.trim()]));
+$('#mGames').innerHTML = MODE_KEYS.map(m => `<button type="button" data-owner-play="${m}">${ICON[m === 'laser' ? 'laser' : m] || ICON.custom}${esc(GAME_NAMES[m] || m)}</button>`).join('');
+document.querySelectorAll('[data-owner-play]').forEach(b => b.addEventListener('click', () => { if (!ownerOn()) return; initAudio(); startSession(null); setMode(b.dataset.ownerPlay); }));
 syncOwner();
 
 async function removeIdea(id) {
