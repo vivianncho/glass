@@ -7,7 +7,8 @@
 //   POST /api/suggest { action: 'edit', id, token, ...same fields }   → { ok }   (until midnight US Eastern on the day it was made)
 //   POST /api/suggest { action: 'delete', id, token }                 → { ok }   (any time before it's drawn)
 //   POST /api/suggest { action: 'like', id, voter, on }                → { ok, likes }
-//   POST /api/suggest { action: 'remove' | 'admin-list' | 'admin-check', admin, id? }  → owner only (ADMIN_KEY): remove any idea / see all ideas
+//   POST /api/suggest { action: 'remove' | 'approve' | 'admin-list' | 'admin-check', admin, id? }  → owner only (ADMIN_KEY)
+// Every new or edited idea waits for the owner's approval before anyone else can see it or it can be drawn.
 //
 // An idea is a description of a brand-new game. When it's drawn, api/build.js has Claude write that game.
 // Every day the first visitor's GET (or the daily cron in api/build.js) draws one idea from the box; see
@@ -24,7 +25,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 function fields(b) {
   const f = {
     title: clean(b.title, 32), pitch: clean(b.pitch, 1000), hue: Math.round(Number(b.hue)) % 360,
-    desc: clean(b.desc, 120), diff: clamp(Math.round(Number(b.diff) || 1), 0, 2), by: clean(b.by, 20), public: b.public !== false,
+    desc: clean(b.desc, 120), diff: clamp(Math.round(Number(b.diff) || 1), 0, 2), by: clean(b.by, 20), public: b.public !== false, // a name or nickname for the credits: shown only if the idea is chosen
   };
   if (f.title.length < 2 || f.pitch.length < 10 || !(f.hue >= 0)) return [null, 'bad input'];
   if ([f.title, f.pitch, f.desc, f.by].some(isBad)) return [null, 'language'];
@@ -63,7 +64,7 @@ module.exports = async (req, res) => {
         return res.status(200).json({ mine });
       }
 
-      if (action === 'admin-check' || action === 'admin-list' || action === 'remove' || action === 'admin-status') {
+      if (action === 'admin-check' || action === 'admin-list' || action === 'remove' || action === 'admin-status' || action === 'approve') {
         // owner tools: a few wrong guesses an hour per address, then locked out
         if (!isAdmin(b.admin)) {
           const [n] = await redis([['INCR', `glass:rla:${ip}`], ['EXPIRE', `glass:rla:${ip}`, '3600']]);
@@ -80,9 +81,15 @@ module.exports = async (req, res) => {
             return { day: d, pick: p && !p.none ? { title: p.title || '', by: p.by || '', invent: !!p.invent } : null, build, title: g && !g.failed ? g.title : '', goal: g && g.goal ? g.goal.label : '', reason: g && g.failed ? g.reason : '', players: +rest[k * 3 + 2] || 0 };
           });
           return res.status(200).json({ db: true, claude: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), cron: !!process.env.CRON_SECRET,
-            ideas: { total: ideas.length, public: ideas.filter(i => i.public).length }, days: out, etToday: etToday() });
+            ideas: { total: ideas.length, public: ideas.filter(i => i.public).length, waiting: ideas.filter(i => !i.approved).length }, days: out, etToday: etToday() });
         }
-        if (action === 'admin-list') { // every idea, private ones too
+        if (action === 'approve') { // the owner checked it: it can now be shown (if public) and drawn
+          const id = String(b.id || ''), [raw] = await redis([['HGET', IDEAS, id]]), idea = parse(raw);
+          if (!idea) return res.status(404).json({ error: 'gone' });
+          await redis([['HSET', IDEAS, id, JSON.stringify({ ...idea, approved: true })]]);
+          return res.status(200).json({ ok: true });
+        }
+        if (action === 'admin-list') { // every idea, private and waiting ones too
           const [ideaRaw, likeRaw] = await redis([['HGETALL', IDEAS], ['HGETALL', LIKES]]);
           const likes = hgetall(likeRaw);
           return res.status(200).json({ ideas: Object.values(hgetall(ideaRaw)).map(parse).filter(Boolean).map(i => pub(i, likes[i.id])) });
@@ -103,7 +110,7 @@ module.exports = async (req, res) => {
         if (idea.etDay !== etToday()) return res.status(409).json({ error: 'locked' }); // editing closes at midnight Eastern
         const [f, err] = fields(b);
         if (err) return res.status(400).json({ error: err });
-        await redis([['HSET', IDEAS, id, JSON.stringify({ ...idea, ...f })]]);
+        await redis([['HSET', IDEAS, id, JSON.stringify({ ...idea, ...f, approved: false })]]); // changed text is checked again
         return res.status(200).json({ ok: true });
       }
 
@@ -120,7 +127,7 @@ module.exports = async (req, res) => {
       if (n > 6) { await redis([['DECR', dayKey]]); return res.status(429).json({ error: 'slow down' }); }
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       const token = Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 10)).join('');
-      const idea = { id, token, ...f, etDay: etToday(), at: Date.now() };
+      const idea = { id, token, ...f, approved: false, etDay: etToday(), at: Date.now() }; // hidden until the owner approves it
       const [, pending] = await redis([['HSET', IDEAS, id, JSON.stringify(idea)], ['HLEN', IDEAS]]);
       return res.status(200).json({ ok: true, id, token, etDay: idea.etDay, pending });
     }
@@ -132,7 +139,7 @@ module.exports = async (req, res) => {
     const picks = hgetall(pickRaw), ideas = Object.values(hgetall(ideaRaw)).map(parse).filter(Boolean), likes = hgetall(likeRaw);
     const out = {};
     for (const [d, raw] of Object.entries(picks)) { const i = parse(raw); if (i && !i.none) out[d] = i; }
-    const list = ideas.filter(i => i.public).map(i => pub(i, likes[i.id]))
+    const list = ideas.filter(i => i.public && i.approved).map(i => ({ ...pub(i, likes[i.id]), by: '' })) // names only appear on a chosen game
       .sort((a, b) => b.likes - a.likes || (b.id > a.id ? 1 : -1)).slice(0, 40);
     return res.status(200).json({ picks: out, pending: ideas.length, ideas: list, etToday: etToday() });
   } catch (e) {

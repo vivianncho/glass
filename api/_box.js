@@ -33,7 +33,7 @@ const parse = s => { try { return JSON.parse(s); } catch { return null; } };
 const hgetall = arr => { const m = {}; for (let i = 0; i + 1 < (arr || []).length; i += 2) m[arr[i]] = arr[i + 1]; return m; };
 // what other players may see of an idea (never the edit token)
 const pub = (i, likes = 0) => ({ id: i.id, title: i.title, pitch: i.pitch, mode: i.mode, as: i.as, hue: i.hue, desc: i.desc, diff: i.diff, by: i.by,
-  public: !!i.public, likes: +likes || 0, etDay: i.etDay });
+  public: !!i.public, approved: !!i.approved, likes: +likes || 0, etDay: i.etDay });
 
 // Draw `day`'s game from the box, once, for everyone. Every idea locked in before that day gets one ticket
 // plus one per like. Returns the picked idea, or null when the box is empty: that day shows one of glass.timul's
@@ -44,7 +44,7 @@ async function drawFor(day) {
   if (existing) { const p = parse(existing); return p && !p.none ? p : null; }
   const [ideaRaw, likeRaw] = await redis([['HGETALL', IDEAS], ['HGETALL', LIKES]]);
   const ideas = Object.values(hgetall(ideaRaw)).map(parse).filter(Boolean), likes = hgetall(likeRaw);
-  const pool = ideas.filter(i => i.etDay < day);
+  const pool = ideas.filter(i => i.etDay < day && i.approved); // only ideas the owner has checked
   let choice = null;
   if (pool.length) {
     const w = pool.map(i => 1 + Math.max(0, +likes[i.id] || 0)), total = w.reduce((a, b) => a + b, 0);
