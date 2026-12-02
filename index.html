@@ -498,7 +498,7 @@
 
     <section id="viewBox" class="hidden">
       <div class="sec">
-        <div><h3>Idea Box</h3><p class="secsub boxintro">Dream up a brand-new game. Every day one idea is drawn from the box and AI builds that exact game, as the day’s game for everyone, with your name on it. Chosen ideas leave the box. One new idea a day each (5 with glass.timul+). You can edit yours until midnight Eastern and delete it any time before it’s drawn. Make it public and everyone can 👍 it, and every like is an extra ticket in the draw. Empty box? glass.timul invents a brand-new game by itself.</p></div>
+        <div><h3>Idea Box</h3><p class="secsub boxintro">Dream up a brand-new game. Every day one idea is drawn from the box and AI builds that exact game, as the day’s game for everyone, with your name on it. Chosen ideas leave the box. One new idea a day each (5 with glass.timul+). You can edit yours until midnight Eastern and delete it any time before it’s drawn. Make it public and everyone can 👍 it, and every like is an extra ticket in the draw. Empty box? Everyone gets one of glass.timul’s own games.</p></div>
       </div>
       <div class="boxgrid">
         <form id="ideaForm" class="panel ideaform" autocomplete="off">
@@ -541,7 +541,7 @@
   <h3>glass<span style="color:#8fd6ff">.</span>timul<span style="color:#8fd6ff">+</span></h3>
   <p class="sub" id="pwSub">Unwind with every game, any day.</p>
   <ul>
-    <li>Play every past daily game</li>
+    <li>Play every past daily game (the last week is free for everyone)</li>
     <li>Free play of all fourteen modes, anytime</li>
     <li>Drop up to 5 ideas a day in the Idea Box</li>
     <li>New games and themes every week</li>
@@ -3991,7 +3991,8 @@ cv.addEventListener('pointerleave', () => { mouse.present = false; mouse.down = 
 // ─────────────────────────── DAILY GAMES ───────────────────────────
 // One new sensory game a day. Today's is free; glass.timul+ unlocks the archive and free play of every mode.
 const LAUNCH = '2026-11-17';     // the date of Day #1 — set this to your launch day
-const FREE_DAILY = true;         // today's game is free for everyone (the habit hook)
+const FREE_DAILY = true;
+const FREE_PAST_DAYS = 7;          // past games from the last week are free for everyone; older ones need glass.timul+         // today's game is free for everyone (the habit hook)
 const SUBSCRIBE_URL = '';        // paste a Stripe Payment Link (or similar) here
 const PRICE = '$3.99 / month';
 const STATS_URL = '/api/result'; // the serverless function in api/result.js (see README)
@@ -4451,15 +4452,16 @@ function renderArchive() {
   box.innerHTML = '';
   for (let n = n0 - 1; n >= Math.max(1, n0 - 60); n--) {
     const d = dayInfo(n), done = isDone(d.key), b = document.createElement('button');
-    b.className = 'tile' + (plus ? '' : ' locked');
+    const open = plus || n >= n0 - FREE_PAST_DAYS; // the last week is free for everyone
+    b.className = 'tile' + (open ? '' : ' locked');
     b.style.setProperty('--c', d.color);
     b.innerHTML = `<span class="sw">${iconFor(d)}</span><span class="tn">Day ${d.n} · ${fmtDate(d.date, { month: 'short', day: 'numeric' })}</span><span class="tt">${esc(d.title)}</span>` +
-      (plus ? (done ? `<span class="badge">${SVG_CHECK}</span>` : '') : `<span class="badge">${SVG_LOCK}</span>`);
-    b.addEventListener('click', () => plus ? playDay(d) : openPaywall());
+      (open ? (done ? `<span class="badge">${SVG_CHECK}</span>` : '') : `<span class="badge">${SVG_LOCK}</span>`);
+    b.addEventListener('click', () => open ? playDay(d) : openPaywall('Play every past game, not just the last week, plus up to 5 Idea Box ideas a day.'));
     box.appendChild(b);
   }
   const n = box.children.length, fin = [...box.children].filter(b => b.querySelector('.badge svg[stroke="#8fffc1"]')).length;
-  $('#archiveSub').textContent = plus ? `${n} games so far · ${fin} finished` : `${n} games so far. Play any of them with glass.timul+.`;
+  $('#archiveSub').textContent = plus ? `${n} games so far · ${fin} finished` : `${n} games so far. The last ${FREE_PAST_DAYS} days are free; unlock the rest with glass.timul+.`;
   if (!box.children.length) box.innerHTML = '<p class="empty">Past games will show up here.</p>';
 }
 function setTab(t) {
@@ -4477,7 +4479,7 @@ function setTab(t) {
 document.querySelectorAll('#tabs [data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
 function updateNext() {
   const now = new Date(), mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), m = Math.ceil((mid - now) / 60000);
-  const box = boxState.pending ? ` · tomorrow’s game is drawn from ${boxState.pending} idea${boxState.pending > 1 ? 's' : ''}` : ' · Idea Box is empty, so glass.timul will invent tomorrow’s game';
+  const box = boxState.pending ? ` · tomorrow’s game is drawn from ${boxState.pending} idea${boxState.pending > 1 ? 's' : ''}` : ' · Idea Box is empty, so tomorrow is a glass.timul game';
   $('#nextIn').textContent = `Next game in ${Math.floor(m / 60)}h ${m % 60}m${box}`;
 }
 setInterval(() => {
@@ -4607,7 +4609,7 @@ function renderBoxLists() {
     return ideaRow(i, priv ? '<span class="priv">private</span>' : '') + `<span class="acts">` +
       (priv ? '' : `<button class="like ${on ? 'on' : ''}" data-like="${esc(i.id)}" aria-pressed="${on}" title="${on ? 'Remove your like' : 'Like this idea'}">👍 <span>${n}</span></button>`) +
       (ownerOn() ? `<button class="mini del" data-remove="${esc(i.id)}" title="Remove this idea for everyone">Remove</button>` : '') + `</span></div>`;
-  }).join('') : `<p class="empty">No public ideas yet. ${boxState.pending ? 'Some ideas are private, waiting in the box. ' : ''}Tomorrow glass.timul invents its own game, unless you drop one in.</p>`;
+  }).join('') : `<p class="empty">No public ideas yet. ${boxState.pending ? 'Some ideas are private, waiting in the box. ' : ''}Tomorrow is a glass.timul game, unless you drop an idea in.</p>`;
   if (boxState.online === false) $('#boxItems').insertAdjacentHTML('beforeend', '<p class="fine">Showing ideas saved on this device. Connect the server (see README) to share and like ideas with everyone.</p>');
   document.querySelectorAll('[data-like]').forEach(b => b.addEventListener('click', () => toggleLike(b.dataset.like, b)));
   document.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => removeIdea(b.dataset.remove)));
@@ -4871,7 +4873,7 @@ async function renderManage() {
     $('#mDays').innerHTML = st.days.map(d => `<div class="mday"><span>${fmtDate(parseKey(d.day), { month: 'short', day: 'numeric' })}</span>` +
       `<span><b>${esc(d.title || (d.pick && d.pick.title) || (d.pick && d.pick.invent ? 'Invented game' : 'glass.timul game'))}</b><small>${d.pick ? (d.pick.invent ? 'invented' : `idea by ${esc(d.pick.by || 'anonymous')}`) : 'regular day'} · ${d.players} finished${d.reason ? ` · ${esc(d.reason)}` : ''}</small></span>` +
       `<span class="tag ${d.build}">${BUILD_TAG[d.build] || d.build}</span></div>`).join('');
-    $('#mIdeas').innerHTML = `<p class="pdesc"><b>${st.ideas.total}</b> idea${st.ideas.total === 1 ? '' : 's'} waiting in the box (${st.ideas.public} public, ${st.ideas.total - st.ideas.public} private). Tomorrow’s game is ${st.ideas.total ? 'drawn from these' : 'invented by Claude, since the box is empty'}.</p>`;
+    $('#mIdeas').innerHTML = `<p class="pdesc"><b>${st.ideas.total}</b> idea${st.ideas.total === 1 ? '' : 's'} waiting in the box (${st.ideas.public} public, ${st.ideas.total - st.ideas.public} private). Tomorrow’s game is ${st.ideas.total ? 'drawn from these and built at half price overnight' : 'a glass.timul game, since the box is empty (no build, no cost)'}.</p>`;
   } else {
     $('#mPlayers').textContent = '';
     $('#mDays').innerHTML = '<p class="pdesc">Daily history and player counts show up here once the database is connected (Vercel → Storage → Upstash for Redis).</p>';
@@ -4881,14 +4883,15 @@ async function renderManage() {
 }
 async function ownerBuild(rebuild) {
   const t = todayInfo(), mm = $('#mMsg');
-  if (rebuild && !confirm('Throw away today’s game and build a new one from the same idea? This uses one more Claude build (about $0.15–$0.40).')) return;
+  if (rebuild && !confirm('Throw away today’s game and build a new one from the same idea right now? This uses one of today’s 2 extra builds (about $0.15–$0.40).')) return;
   mm.textContent = 'Building… this takes a minute or two.'; mm.className = 'imsg';
   $('#mBuild').disabled = $('#mRebuild').disabled = true;
   try {
     const r = await post(BUILD_URL, rebuild ? { rebuild: true, day: t.key, admin: OWNER } : { day: t.key });
     const j = await r.json().catch(() => ({}));
+    if (j.error === 'build-limit') { mm.textContent = `You’ve used today’s ${j.limit} extra builds (test draws and rebuilds), to keep costs down. Try again tomorrow.`; mm.className = 'imsg err'; return; }
     if (j.status === 'ready' && j.game) { saveBuilt(t.key, j.game); delete buildState[t.key]; mm.textContent = `Built! Goal: ${j.game.goal.label}`; mm.className = 'imsg ok'; }
-    else if (j.status === 'building') { mm.textContent = 'Someone already started building it. Check back in a minute.'; }
+    else if (j.status === 'building') { mm.textContent = 'It’s being built at half price as a batch (usually ready within minutes, at most about 2 hours). Players see “Building the game…” until then.'; }
     else { mm.textContent = j.status === 'failed' ? 'The build failed. You can try Rebuild.' : 'Nothing to build today yet.'; mm.className = 'imsg err'; }
   } catch { mm.textContent = 'Couldn’t reach the server.'; mm.className = 'imsg err'; }
   finally { $('#mBuild').disabled = $('#mRebuild').disabled = false; refreshHomeCard(); setTab('manage'); }
@@ -5015,7 +5018,7 @@ $('#testDraw').addEventListener('click', () => {
   const prev = testPick();
   const pool = [...new Map([...boxState.ideas, ...Object.values(boxState.mine), ...(prev && prev.idea && !prev.idea.invent ? [prev.idea] : [])].map(i => [i.id, i])).values()];
   const msg = $('#testMsg'); msg.textContent = ''; msg.className = 'imsg';
-  if (!pool.length) { testInvent(); return; }   // empty box: glass.timul invents a game, just like a real day
+  if (!pool.length) { msg.textContent = 'The box is empty. On a real day with no ideas, everyone gets one of glass.timul’s own games (free), so there’s nothing to build. Drop an idea in to test the draw.'; msg.className = 'imsg err'; return; }
   const w = weightedPick(pool), today = dkey(new Date());
   $('#testDraw').disabled = true;
   revealDraw(pool, w, { kicker: 'Test draw (only on this device)…', done: 'If this were midnight, today’s game would be…', after: async () => {
@@ -5025,6 +5028,7 @@ $('#testDraw').addEventListener('click', () => {
       const res = await fetch(BUILD_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true, idea: w, admin: OWNER }) });
       const j = await res.json().catch(() => ({}));
       if (res.status === 403) throw new Error('Only the owner can run test draws. Sign in with your owner key again.');
+      if (j.error === 'build-limit') throw new Error(`You’ve used today’s ${j.limit} extra builds (test draws and rebuilds), to keep costs down. Try again tomorrow.`);
       if (j.error === 'no-key') throw new Error('Building needs an Anthropic API key. In Terminal, stop the server and run:  ANTHROPIC_API_KEY=your-key npm run dev');
       if (res.status === 404 || res.status === 501) throw new Error('Building needs the game server. In Terminal run:  ANTHROPIC_API_KEY=your-key npm run dev');
       if (!res.ok || !j.game) throw new Error('The build didn’t work this time. Try the draw again.');

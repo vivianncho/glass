@@ -10,6 +10,8 @@
 // hands, sound and progress). The page runs it inside a sandboxed iframe with a Content-Security-Policy that
 // blocks all network access, so generated code can't reach anything outside its own canvas.
 //
+// Cost: the daily game is built with the Message Batches API (half price); owner test draws and rebuilds are capped
+// at EXTRA_BUILDS_PER_DAY (default 2) per US-Eastern day.
 // Env: ANTHROPIC_API_KEY, UPSTASH_REDIS_REST_URL + _TOKEN (or KV_REST_API_URL + _TOKEN), ADMIN_KEY, CRON_SECRET.
 // ALLOW_TEST_BUILDS=1 only has an effect on the local dev server; on Vercel test builds always need ADMIN_KEY.
 
@@ -110,11 +112,28 @@ function check(text, invent) {
   return { meta, code, problems };
 }
 
-async function generate(idea, { invent = false, avoid = [] } = {}) {
+// ── cost controls ──
+// The daily game is built through the Message Batches API (50% cheaper; it isn't needed instantly). Owner-triggered
+// extra builds (test draws and rebuilds) are capped per US-Eastern day; the daily game itself is always allowed.
+const BATCH_MAX_WAIT = 2 * 3600 * 1000;   // a batch still running after 2 hours is cancelled and built normally
+const extraLimit = () => Math.max(0, Math.floor(+(process.env.EXTRA_BUILDS_PER_DAY ?? 2)));
+async function takeExtraBuild() {
+  if (!hasDb()) return true;               // local dev server: no database, no cap
+  const key = `glass:extrabuilds:${etToday()}`;
+  const [n] = await redis([['INCR', key], ['EXPIRE', key, '172800']]);
+  if (n > extraLimit()) { await redis([['DECR', key]]); return false; }
+  return true;
+}
+const buildParams = idea => ({ model: MODEL, max_tokens: 24000, output_config: { effort: 'medium' }, system: SYSTEM, messages: [{ role: 'user', content: ideaPrompt(idea) }] });
+const textOf = msg => msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+
+// A live (full-price) build. `prior` continues from an earlier answer that needs fixing, e.g. a batch result.
+async function generate(idea, { invent = false, avoid = [], prior = null } = {}) {
   const client = new Anthropic();
   const messages = [{ role: 'user', content: invent ? inventPrompt(avoid) : ideaPrompt(idea) }];
+  if (prior) messages.push({ role: 'assistant', content: prior.content }, { role: 'user', content: prior.fix });
   const t0 = Date.now();
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = prior ? 1 : 0; attempt < 2; attempt++) {
     const msg = await client.beta.messages.stream({
       model: MODEL,
       max_tokens: 24000, // games are kept compact; this caps the cost of one build
@@ -125,8 +144,7 @@ async function generate(idea, { invent = false, avoid = [] } = {}) {
       messages,
     }).finalMessage();
     if (msg.stop_reason === 'refusal') throw new Error('refused');
-    const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
-    const out = check(text, invent);
+    const out = check(textOf(msg), invent);
     if (!out.problems.length && msg.stop_reason !== 'max_tokens') return out;
     // one repair pass if there's time left in the function's budget
     if (Date.now() - t0 > 150000) break;
@@ -141,11 +159,56 @@ const pack = (idea, out) => ({
   code: out.code, model: MODEL, at: Date.now(),
 });
 
+async function storeGame(day, game) { await redis([['SET', `glass:game:${day}`, JSON.stringify(game)], ['DEL', `glass:building:${day}`]]); return { status: 'ready', game }; }
+async function storeFail(day, e) {
+  console.error('build failed', day, e && e.message);
+  await redis([['SET', `glass:game:${day}`, JSON.stringify({ failed: true, reason: String(e && e.message).slice(0, 200) })], ['DEL', `glass:building:${day}`]]);
+  return { status: 'failed' };
+}
+const fixNote = problems => `Please fix these problems and reply again in the same format, with the complete code:\n- ${problems.join('\n- ')}`;
+
+// ── the half-price nightly build ──
+async function submitBatch(day, idea) {
+  const client = new Anthropic();
+  const batch = await client.messages.batches.create({ requests: [{ custom_id: `day-${day}`, params: buildParams(idea) }] });
+  await redis([['SET', `glass:batch:${day}`, JSON.stringify({ id: batch.id, at: Date.now() }), 'EX', '172800']]);
+}
+// finish a day live (full price): only when its batch failed, was refused, needs a fix, or took too long
+async function finishLive(day, prior) {
+  const [raw] = await redis([['HGET', PICKS, day]]);
+  const idea = parse(raw);
+  if (!idea || idea.none) { await redis([['DEL', `glass:building:${day}`]]); return { status: 'none' }; }
+  try { return await storeGame(day, pack(idea, await generate(idea, { prior }))); } catch (e) { return storeFail(day, e); }
+}
+// Players waiting on the game poll GET /api/build; at most one of those polls every 15 seconds checks the batch.
+async function collectBatch(day, info) {
+  const [go] = await redis([['SET', `glass:batchcheck:${day}`, '1', 'NX', 'EX', '15']]);
+  if (go !== 'OK' || !info) return { status: 'building' };
+  const client = new Anthropic();
+  const batch = await client.messages.batches.retrieve(info.id);
+  if (batch.processing_status !== 'ended') {
+    if (Date.now() - info.at < BATCH_MAX_WAIT) return { status: 'building' };
+    try { await client.messages.batches.cancel(info.id); } catch {}
+  }
+  // take the build over: mark it as building before removing the batch record, so nobody starts a second one
+  await redis([['SET', `glass:building:${day}`, '1', 'EX', '330'], ['DEL', `glass:batch:${day}`]]);
+  let msg = null;
+  if (batch.processing_status === 'ended') for await (const r of await client.messages.batches.results(info.id)) if (r.result.type === 'succeeded') msg = r.result.message;
+  if (!msg || msg.stop_reason === 'refusal') return finishLive(day, null);       // errored, expired or refused: build live (with fallbacks)
+  const out = check(textOf(msg));
+  if (!out.problems.length && msg.stop_reason !== 'max_tokens') {
+    const [raw] = await redis([['HGET', PICKS, day]]);
+    return storeGame(day, pack(parse(raw) || {}, out));
+  }
+  return finishLive(day, { content: msg.content, fix: fixNote(msg.stop_reason === 'max_tokens' ? ['The reply was cut off; make the code shorter.'] : out.problems) });
+}
+
 async function status(day) {
-  const [g, building] = await redis([['GET', `glass:game:${day}`], ['GET', `glass:building:${day}`]]);
+  const [g, building, batchRaw] = await redis([['GET', `glass:game:${day}`], ['GET', `glass:building:${day}`], ['GET', `glass:batch:${day}`]]);
   const game = parse(g);
   if (game && game.failed) return { status: 'failed' };
   if (game) return { status: 'ready', game };
+  if (batchRaw) return collectBatch(day, parse(batchRaw));
   if (building) return { status: 'building' };
   return null;
 }
@@ -159,7 +222,7 @@ async function invented() {
   return { idea, out };
 }
 
-async function buildDay(day) {
+async function buildDay(day, { live = false } = {}) {
   const s = await status(day);
   if (s) return s;
   const [raw] = await redis([['HGET', PICKS, day]]);
@@ -167,18 +230,16 @@ async function buildDay(day) {
   if (!idea || idea.none) return { status: 'none' };
   const [got] = await redis([['SET', `glass:building:${day}`, '1', 'NX', 'EX', '330']]);
   if (got !== 'OK') return { status: 'building' };
+  if (!live && !idea.invent) { // normal case: send it as a half-price batch; players see "Building the game…" meanwhile
+    try { await submitBatch(day, idea); await redis([['DEL', `glass:building:${day}`]]); return { status: 'building' }; }
+    catch (e) { console.error('batch submit failed, building live instead', e && e.message); }
+  }
   try {
     let out;
     if (idea.invent) { ({ idea, out } = await invented()); await redis([['HSET', PICKS, day, JSON.stringify(idea)]]); } // record what was invented
     else out = await generate(idea);
-    const game = pack(idea, out);
-    await redis([['SET', `glass:game:${day}`, JSON.stringify(game)], ['DEL', `glass:building:${day}`]]);
-    return { status: 'ready', game };
-  } catch (e) {
-    console.error('build failed', day, e && e.message);
-    await redis([['SET', `glass:game:${day}`, JSON.stringify({ failed: true, reason: String(e && e.message).slice(0, 200) })], ['DEL', `glass:building:${day}`]]);
-    return { status: 'failed' };
-  }
+    return await storeGame(day, pack(idea, out));
+  } catch (e) { return storeFail(day, e); }
 }
 
 module.exports = Object.assign(async (req, res) => {
@@ -194,7 +255,7 @@ module.exports = Object.assign(async (req, res) => {
       const secret = process.env.CRON_SECRET;
       if (secret ? req.headers.authorization !== `Bearer ${secret}` : !!process.env.VERCEL) return res.status(401).json({ error: 'nope' });
       const day = etToday(), idea = await drawFor(day);
-      return res.status(200).json(idea ? await buildDay(day) : { status: 'none' });
+      return res.status(200).json(idea ? await buildDay(day) : { status: 'none' }); // submits the half-price batch
     }
     if (req.method === 'GET') {
       const day = String(q.day || '');
@@ -211,12 +272,14 @@ module.exports = Object.assign(async (req, res) => {
       if (!isAdmin(b.admin)) return res.status(403).json({ error: 'owner only' });
       const day = String(b.day || '');
       if (!DAY.test(day)) return res.status(400).json({ error: 'bad day' });
-      await redis([['DEL', `glass:game:${day}`], ['DEL', `glass:building:${day}`]]);
-      return res.status(200).json(await buildDay(day));
+      if (!(await takeExtraBuild())) return res.status(429).json({ error: 'build-limit', limit: extraLimit() });
+      await redis([['DEL', `glass:game:${day}`], ['DEL', `glass:building:${day}`], ['DEL', `glass:batch:${day}`]]);
+      return res.status(200).json(await buildDay(day, { live: true })); // the owner is waiting: build now, not as a batch
     }
     if (b.test) {
       // only the site owner can run test builds (or anyone, when ALLOW_TEST_BUILDS=1 on a local dev server)
       if (!testBuildsOpen() && !isAdmin(b.admin)) return res.status(403).json({ error: 'owner only' });
+      if (!(await takeExtraBuild())) return res.status(429).json({ error: 'build-limit', limit: extraLimit() });
       if (b.invent) {
         if (!hasDb()) { // no database locally: invent without the recent-titles list
           const out = await generate(null, { invent: true });

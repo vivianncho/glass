@@ -17,7 +17,7 @@ async function redis(cmds) {
   return (await r.json()).map(x => x.result);
 }
 
-// Every day gets a brand-new game: an idea drawn from the box, or one Claude invents when the box is empty.
+// Every day gets a game: an idea drawn from the box, or one of glass.timul's own games when the box is empty.
 const isDrawDay = () => true;
 // the site owner's key (ADMIN_KEY env var), compared in constant time
 const crypto = require('crypto');
@@ -36,8 +36,8 @@ const pub = (i, likes = 0) => ({ id: i.id, title: i.title, pitch: i.pitch, mode:
   public: !!i.public, likes: +likes || 0, etDay: i.etDay });
 
 // Draw `day`'s game from the box, once, for everyone. Every idea locked in before that day gets one ticket
-// plus one per like. Returns the picked idea; when the box is empty the day is marked { invent: true } and
-// api/build.js has Claude invent a brand-new idea and build it.
+// plus one per like. Returns the picked idea, or null when the box is empty: that day shows one of glass.timul's
+// own games (or, with INVENT_ON_EMPTY=1, is marked { invent: true } and Claude invents one).
 async function drawFor(day) {
   if (!isDrawDay(day)) return null;
   const [existing] = await redis([['HGET', PICKS, day]]);
@@ -50,11 +50,13 @@ async function drawFor(day) {
     const w = pool.map(i => 1 + Math.max(0, +likes[i.id] || 0)), total = w.reduce((a, b) => a + b, 0);
     let r = Math.random() * total; choice = pool.find((_, k) => (r -= w[k]) < 0) || pool[pool.length - 1];
   }
-  const val = choice ? JSON.stringify(pub(choice, likes[choice.id])) : '{"invent":true}';
+  // empty box: a free glass.timul game (set INVENT_ON_EMPTY=1 to have Claude invent one instead, at the cost of a build)
+  const val = choice ? JSON.stringify(pub(choice, likes[choice.id])) : process.env.INVENT_ON_EMPTY === '1' ? '{"invent":true}' : '{"none":true}';
   const [won] = await redis([['HSETNX', PICKS, day, val]]);
   if (won !== 1) { const [raw] = await redis([['HGET', PICKS, day]]); const p = parse(raw); return p && !p.none ? p : null; }
   if (choice) await redis([['HDEL', IDEAS, choice.id], ['HDEL', LIKES, choice.id], ['DEL', `glass:liked:${choice.id}`]]);
-  return parse(val);
+  const p = parse(val);
+  return p && !p.none ? p : null;
 }
 
 const hasDb = () => !!(DB_URL() && DB_TOKEN());
