@@ -45,6 +45,10 @@ Keys: `M` mutes music, `S` saves a photo, `R` records a clip. Subscribers in fre
 
 Hand tracking uses [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) and runs entirely in the browser. No video is uploaded. Mouse and touch work too.
 
+## Design
+
+The look is documented in [DESIGN.md](DESIGN.md) (awesome-design-md format: Raycast-style dark surfaces, Spotify-style art tiles, Hallmark floor rules). The tokens are in the `:root` block at the top of `index.html`.
+
 ## Settings (top of the "DAILY GAMES" section in `index.html`)
 
 - `LAUNCH`: the date of Day #1. Set this to your launch day.

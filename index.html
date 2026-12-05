@@ -9,9 +9,12 @@
 <meta property="og:description" content="Write in the fog. Punch the glass. Blow bubbles. A hand-tracking webcam toy.">
 <meta name="theme-color" content="#0a0e1a">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='6' y='6' width='52' height='52' rx='10' fill='%23cfe9ff' fill-opacity='.35' stroke='white' stroke-width='3'/><path d='M32 32 L14 18 M32 32 L50 14 M32 32 L52 40 M32 32 L22 54 M32 32 L40 56' stroke='white' stroke-width='2.5' stroke-linecap='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Nunito:wght@800&display=swap">
 <style>
   /* ─────────────────────────────────────────────────────────────────────────────
-     Design stamp (Hallmark rules, applied to the app shell; game art on the canvas is separate)
+     Design stamp. Full system in DESIGN.md (Raycast surfaces + Spotify art-forward tiles, Hallmark floor rules).
+     Applies to the app shell; game art on the canvas is separate.
      - Posture: Restrained, dark (derived, not inverted): the app floats over a live camera.
      - Colour: OKLCH tokens only. Tinted neutrals (hue 250), one accent (changes per day's game
        through --accent), status colours used as text, never as fills alone.
@@ -24,37 +27,39 @@
      ───────────────────────────────────────────────────────────────────────────── */
   :root {
     /* colour */
-    --paper: oklch(17% 0.015 250);          /* canvas */
-    --surface: oklch(21% 0.016 250);        /* panels */
-    --well: oklch(25% 0.016 250);           /* tinted wells inside panels */
-    --well-2: oklch(30% 0.017 250);         /* hover / pressed wells */
-    --rule: oklch(33% 0.016 250);           /* hairlines */
-    --rule-strong: oklch(45% 0.016 250);
-    --ink: oklch(96% 0.006 250);
-    --ink-muted: oklch(80% 0.010 250);
-    --ink-faint: oklch(67% 0.012 250);
+    --paper: oklch(13% 0.006 265);          /* canvas */
+    --surface: oklch(16.5% 0.007 265);        /* panels */
+    --well: oklch(20% 0.008 265);           /* tinted wells inside panels */
+    --well-2: oklch(24% 0.009 265);         /* hover / pressed wells */
+    --rule: oklch(26% 0.008 265);           /* hairlines */
+    --rule-strong: oklch(36% 0.009 265);
+    --ink: oklch(96% 0.004 265);
+    --ink-muted: oklch(80% 0.006 265);
+    --ink-faint: oklch(64% 0.008 265);
     --accent: oklch(82% 0.10 230);           /* overridden per day by setAccent() */
     --accent-ink: oklch(18% 0.03 250);       /* text on the accent / on light fills */
-    --primary: oklch(96% 0.006 250);         /* the one filled button */
+    --primary: oklch(96% 0.004 265);         /* the one filled button */
     --ok: oklch(84% 0.12 155);
     --warn: oklch(86% 0.10 85);
     --danger: oklch(76% 0.12 15);
     --ok-well: oklch(84% 0.12 155 / 0.14);
     --warn-well: oklch(86% 0.10 85 / 0.16);
     --danger-well: oklch(76% 0.12 15 / 0.16);
-    --scrim: oklch(12% 0.012 250 / 0.72);    /* behind modals */
-    --hud: oklch(17% 0.015 250 / 0.78);      /* in-game controls over the camera */
+    --scrim: oklch(9% 0.006 265 / 0.78);    /* behind modals */
+    --hud: oklch(13% 0.006 265 / 0.8);      /* in-game controls over the camera */
     --hud-light: oklch(30% 0.04 60 / 0.62);  /* over the bright sand */
     --shadow-text: 0 1px 6px oklch(10% 0.01 250 / 0.85);
+    --texture: radial-gradient(circle, oklch(100% 0 0 / 0.2) 1.4px, transparent 1.9px) 0 0 / 16px 16px; /* soft dots on game art */
     /* type */
-    --font: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-display: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, sans-serif;
     --w-body: 400; --w-strong: 700; --w-display: 800;
     --text-label: 14px; --text-body: 16px; --text-lead: 20px; --text-h3: 25px;
     --text-h2: clamp(40px, 4.4vw, 52px); --text-display: clamp(44px, 6vw, 84px); --text-poster: clamp(4rem, 10vw, 9rem);
     /* space */
     --s-3xs: 2px; --s-2xs: 4px; --s-xs: 8px; --s-sm: 12px; --s-md: 16px; --s-lg: 24px; --s-xl: 40px; --s-2xl: 64px; --s-3xl: 96px; --s-4xl: 144px;
     /* shape */
-    --r-lg: 20px; --r-md: 12px; --r-sm: 8px; --r-pill: 999px;
+    --r-lg: 16px; --r-md: 10px; --r-sm: 6px; --r-pill: 999px;
     /* motion */
     --d-micro: 120ms; --d-short: 220ms; --d-long: 420ms;
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-in: cubic-bezier(0.55, 0, 1, 0.45); --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
@@ -63,13 +68,15 @@
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; background: var(--paper); color: var(--ink); font-family: var(--font); font-weight: var(--w-body); font-size: var(--text-body);
-    line-height: 1.5; overflow: clip; font-synthesis: none; -webkit-user-select: none; user-select: none; }
+    line-height: 1.5; overflow: clip; font-synthesis: none; font-feature-settings: "calt", "kern", "liga", "ss03"; -webkit-user-select: none; user-select: none; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: none; }
   video { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
   button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
   svg { display: block; }
   .hidden { display: none !important; }
   h1, h2, h3, .sec h3, #tTitle { text-wrap: balance; }
+  .logo, #tTitle, .sec h3, .formhead b, .subhead b, .aboutCard b, .safeTitle, .modal h3, .ownerform h3, .result b, .stat b, .row b,
+  .shead b, #rvSlot, .plan .pprice, .compare .headline { font-family: var(--font-display); }
   p { text-wrap: pretty; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   :focus:not(:focus-visible) { outline: none; }
@@ -284,9 +291,11 @@
   .seg button { min-height: 36px; padding: 0 var(--s-md); border-radius: var(--r-pill); font-weight: var(--w-strong); font-size: var(--text-label); color: var(--ink-muted);
     transition: background-color var(--d-micro) var(--ease-out), color var(--d-micro) var(--ease-out); }
   .seg button:hover { color: var(--ink); }
-  .seg button.on { background: var(--ink); color: var(--accent-ink); }
-  #modes button kbd { font: inherit; color: var(--ink-faint); font-size: 12px; margin-left: var(--s-2xs); }
-  #modes button.on kbd { color: var(--accent-ink); opacity: .6; }
+  .seg button.on { background: var(--well-2); color: var(--ink); }
+  #modes button.on { background: var(--ink); color: var(--accent-ink); } /* over the bright camera the mode bar needs contrast */
+  #modes button kbd { font: inherit; font-size: 12px; color: var(--ink-faint); margin-left: var(--s-xs); min-width: 20px; height: 20px; padding: 0 5px;
+    display: inline-grid; place-items: center; border: 1px solid var(--rule-strong); border-radius: var(--r-sm); }
+  #modes button.on kbd { color: var(--accent-ink); border-color: currentColor; opacity: .6; }
   #sandTools .sep { width: 1px; height: 18px; background: var(--rule-strong); margin: 0 var(--s-2xs); align-self: center; }
   #sandTools.locked [data-tool], #sandTools.locked .sep { display: none; }
   body.light .chip { background: var(--hud-light); }
@@ -311,7 +320,7 @@
   .fine { font-size: var(--text-label); color: var(--ink-faint); margin-top: var(--s-xs); }
 
   /* home */
-  #home { position: fixed; inset: 0; z-index: var(--z-screen); overflow-y: auto; overflow-x: clip; background: oklch(17% 0.015 250 / 0.9); }
+  #home { position: fixed; inset: 0; z-index: var(--z-screen); overflow-y: auto; overflow-x: clip; background: oklch(13% 0.006 265 / 0.94); }
   .hwrap { max-width: 1200px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) var(--s-xl) var(--s-3xl); }
   .hhead { display: flex; align-items: center; justify-content: space-between; gap: var(--s-md); min-height: 64px; margin-bottom: var(--s-xl); }
   .hhead .right { display: flex; gap: var(--s-xs); min-width: 160px; justify-content: flex-end; align-items: center; }
@@ -319,9 +328,14 @@
   #tabs button { padding: 0 var(--s-lg); }
   .secsub { font-size: var(--text-body); color: var(--ink-muted); margin-top: var(--s-xs); max-width: 62ch; }
   .hero { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: var(--s-lg); }
-  #today { padding: var(--s-xl); display: flex; flex-direction: column; gap: var(--s-md); min-height: 360px; }
+  #today { padding: var(--s-xl); display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 32%); column-gap: var(--s-xl); row-gap: var(--s-md);
+    align-content: start; min-height: 400px; }
+  #today > :not(.tIcon) { grid-column: 1; }
+  #today .tIcon { grid-column: 2; grid-row: 1 / span 7; width: 100%; height: auto; aspect-ratio: 4 / 5; border-radius: var(--r-md);
+    background: var(--texture), var(--accent); color: var(--accent-ink); align-self: start; }
+  #today .tIcon svg { width: 46%; height: auto; max-width: 150px; stroke-width: 1.5; }
   /* the date sits under the title as plain meta text, not as an eyebrow above it */
-  #today .tIcon { order: 0; } #today #tTitle { order: 1; } #today .kicker { order: 2; } #today .byline { order: 3; }
+  #today #tTitle { order: 1; } #today .kicker { order: 2; } #today .byline { order: 3; }
   #today #tDesc { order: 4; } #today .goalLine { order: 5; } #today .cta { order: 6; }
   .kicker { font-size: var(--text-body); font-weight: var(--w-strong); color: var(--ink); display: flex; align-items: center; gap: var(--s-xs); }
   #today .kicker, #done .kicker { font-size: var(--text-label); font-weight: var(--w-body); color: var(--ink-muted); }
@@ -359,9 +373,10 @@
   .tile { --c: var(--accent); position: relative; display: flex; flex-direction: column; gap: var(--s-sm); padding: var(--s-sm) var(--s-sm) var(--s-md); border-radius: var(--r-lg); text-align: left;
     background: var(--surface); border: 1px solid var(--rule); overflow: hidden; transition: transform var(--d-short) var(--ease-out), background-color var(--d-micro) var(--ease-out); }
   .tile:hover:not(.locked) { transform: translateY(-2px); background: var(--well); }
-  .tile .sw { height: 64px; border-radius: var(--r-sm); background: var(--c); display: grid; place-items: center; color: var(--accent-ink); }
-  .tile .sw svg { width: 26px; height: 26px; }
-  .tile .tn { font-size: var(--text-label); color: var(--ink-faint); }
+  .tile .sw { aspect-ratio: 4 / 3; border-radius: var(--r-md); background: var(--texture), var(--c); display: grid; place-items: center; color: var(--accent-ink); }
+  .tile .sw svg { width: 38%; height: auto; max-width: 56px; stroke-width: 1.7; }
+  .tile .tt { font-family: var(--font-display); font-size: var(--text-body); }
+  .tile .tn { font-size: var(--text-label); color: var(--ink-faint); order: 2; }
   .tile .tt { font-size: var(--text-body); font-weight: var(--w-strong); line-height: 1.25; }
   .tile .badge { position: absolute; top: var(--s-md); right: var(--s-md); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); color: var(--ink); }
   .tile .badge svg { width: 14px; height: 14px; }
@@ -371,7 +386,7 @@
   .empty { color: var(--ink-faint); }
   /* a tile shown inside a panel or dialog is flat: no card inside a card */
   .panel .tile { background: transparent; border: 0; padding: 0; border-radius: 0; }
-  .panel .tile .sw { border-radius: var(--r-md); }
+  .panel .tile .sw { border-radius: var(--r-md); aspect-ratio: auto; height: 96px; }
 
   /* dialogs (each is its own page: one filled button) */
   .modal { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--s-lg); background: var(--scrim); }
@@ -439,7 +454,8 @@
     .hhead { flex-wrap: wrap; }
     .hhead .right { min-width: 0; }
     .hwrap { padding: max(20px, env(safe-area-inset-top)) var(--s-md) var(--s-2xl); }
-    #today { padding: var(--s-lg); min-height: 0; }
+    #today { padding: var(--s-lg); min-height: 0; grid-template-columns: 1fr; }
+    #today .tIcon { grid-column: 1; grid-row: auto; order: 0; aspect-ratio: 16 / 7; }
     .aboutHero, .aboutSafety, .ideaform { padding: var(--s-lg); }
   }
   @media (max-width: 560px) {
@@ -673,7 +689,7 @@
 </div>
 
 <div id="paywall" class="modal hidden"><div class="panel">
-  <h3>glass<span style="color:#8fd6ff">.</span>timul<span style="color:#8fd6ff">+</span></h3>
+  <h3>glass<span style="color:var(--accent)">.</span>timul<span style="color:var(--accent)">+</span></h3>
   <p class="sub" id="pwSub">Unwind with every game, any day.</p>
   <ul>
     <li>Play every past daily game (the last week is free for everyone)</li>
