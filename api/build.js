@@ -22,6 +22,11 @@ const { hasDb, testBuildsOpen, redis, etToday, nearToday, parse, drawFor, isAdmi
 
 
 const MODEL = 'claude-opus-5-5';
+// Games Claude invents itself (empty Idea Box) use a cheaper model and a smaller cap; players' ideas keep Opus.
+// INVENT_MODEL can override it (e.g. claude-opus-5-5 for top quality, claude-haiku-5-5 for the lowest cost).
+const INVENT_MODEL = process.env.INVENT_MODEL || 'claude-sonnet-5-5';
+const modelFor = invent => invent ? INVENT_MODEL : MODEL;
+const maxFor = invent => invent ? 16000 : 24000;
 const BANNED = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /\beval\s*\(/, /\bimport\s*\(/, /importScripts/, /new\s+Function\b/, /\bwindow\.(parent|top|opener)\b/, /\bdocument\.cookie\b/, /localStorage|sessionStorage|indexedDB/];
 
 const SYSTEM = `You write small, polished browser games for "glass.timul", a calm, sensory toy that people play with their hands in front of a webcam (or with a mouse / touch screen). A player described a game idea in a few sentences at most; your job is to make THAT game, faithfully and with care, as a brand-new game. Do not turn it into a different, generic game.
@@ -98,7 +103,9 @@ function inventPrompt(avoid) {
     `It must be a genuinely different kind of game from every one of these, not a reskin, recolour or variation of them: ${[...BUILT_IN, ...avoid].join('; ')}.`,
     `Colour hue: ${Math.floor(Math.random() * 360)}, challenge: normal`,
     '',
-    'Then build it. In the <meta> JSON also include "title" (2-4 words, a warm evocative name) and "pitch" (one sentence describing the game to players).',
+    'Then build it, small and tight: about 120-200 lines, one core action done really well.',
+    'Before you reply, play it once in your head: it starts at once, every touch (hand or mouse) gets a sound and a visible reaction, the goal is reachable in 1-3 minutes, and nothing can get stuck. Fix anything that fails.',
+    'In the <meta> JSON also include "title" (2-4 words, a warm evocative name) and "pitch" (one sentence describing the game to players).',
   ].filter(Boolean).join('\n');
 }
 
@@ -140,8 +147,8 @@ async function generate(idea, { invent = false, avoid = [], prior = null } = {})
   const t0 = Date.now();
   for (let attempt = prior ? 1 : 0; attempt < 2; attempt++) {
     const msg = await client.beta.messages.stream({
-      model: MODEL,
-      max_tokens: 24000, // games are kept compact; this caps the cost of one build
+      model: modelFor(invent),
+      max_tokens: maxFor(invent), // games are kept compact; this caps the cost of one build
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default', // if a safety classifier declines, retry on Anthropic's recommended fallback model
       output_config: { effort: attempt ? 'low' : 'medium' }, // medium is plenty for a small game and much cheaper than high
@@ -150,7 +157,7 @@ async function generate(idea, { invent = false, avoid = [], prior = null } = {})
     }).finalMessage();
     if (msg.stop_reason === 'refusal') throw new Error('refused');
     const out = check(textOf(msg), invent);
-    if (!out.problems.length && msg.stop_reason !== 'max_tokens') return out;
+    if (!out.problems.length && msg.stop_reason !== 'max_tokens') return { ...out, model: msg.model };
     // one repair pass if there's time left in the function's budget
     if (Date.now() - t0 > 150000) break;
     messages.push({ role: 'assistant', content: msg.content }, { role: 'user', content: `Please fix these problems and reply again in the same format, with the complete code:\n- ${(msg.stop_reason === 'max_tokens' ? ['The reply was cut off; make the code shorter.'] : out.problems).join('\n- ')}` });
@@ -161,7 +168,7 @@ async function generate(idea, { invent = false, avoid = [], prior = null } = {})
 const pack = (idea, out) => ({
   title: idea.title, by: idea.by || '', invent: !!idea.invent, pitch: idea.pitch || '', desc: idea.desc || '', hue: Math.round(+idea.hue || 0), diff: idea.diff ?? 1,
   goal: { label: String(out.meta.goalLabel).slice(0, 60), n: Math.round(out.meta.goalN) }, howTo: String(out.meta.howTo || '').slice(0, 160),
-  code: out.code, model: MODEL, at: Date.now(),
+  code: out.code, model: out.model || MODEL, at: Date.now(),
 });
 
 async function storeGame(day, game) { await redis([['SET', `glass:game:${day}`, JSON.stringify(game)], ['DEL', `glass:building:${day}`]]); return { status: 'ready', game }; }
@@ -176,7 +183,7 @@ const fixNote = problems => `Please fix these problems and reply again in the sa
 async function submitBatch(day, idea) {
   const client = new Anthropic();
   let params = buildParams(idea);
-  if (idea.invent) { const [pickRaw] = await redis([['HGETALL', PICKS]]); params = { ...params, messages: [{ role: 'user', content: inventPrompt(recentGames(pickRaw)) }] }; }
+  if (idea.invent) { const [pickRaw] = await redis([['HGETALL', PICKS]]); params = { ...params, model: modelFor(true), max_tokens: maxFor(true), messages: [{ role: 'user', content: inventPrompt(recentGames(pickRaw)) }] }; }
   const batch = await client.messages.batches.create({ requests: [{ custom_id: `day-${day}`, params }] });
   await redis([['SET', `glass:batch:${day}`, JSON.stringify({ id: batch.id, at: Date.now() }), 'EX', '172800']]);
 }
@@ -212,7 +219,7 @@ async function collectBatch(day, info) {
   if (!msg || msg.stop_reason === 'refusal') return finishLive(day, null);       // errored, expired or refused: build live (with fallbacks)
   const [rawPick] = await redis([['HGET', PICKS, day]]);
   const pick = parse(rawPick) || {}, inventing = !!(pick.invent && !pick.title);
-  const out = check(textOf(msg), inventing);
+  const out = { ...check(textOf(msg), inventing), model: msg.model };
   if (!out.problems.length && msg.stop_reason !== 'max_tokens') {
     if (inventing) { const made = inventedIdea(out); await redis([['HSET', PICKS, day, JSON.stringify(made)]]); return storeGame(day, pack(made, out)); }
     return storeGame(day, pack(pick, out));
