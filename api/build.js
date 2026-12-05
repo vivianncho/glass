@@ -86,12 +86,17 @@ function ideaPrompt(i) {
 }
 
 // when the Idea Box is empty, Claude invents the idea too
+// glass.timul's built-in game types: an invented game must not be another one of these
+const BUILT_IN = ['smashing fogged glass', 'popping bubble wrap', 'drawing in a zen sand garden', 'lasering through falling sand for gems',
+  'blowing and popping soap bubbles', 'swiping flying glass in a timed rush', 'plucking harp strings of light', 'feeding koi in a rippling pond',
+  'squishing and stretching slime', 'catching fireflies in a jar', 'marbling ink on water', 'finger painting shapes from prompts',
+  'growing trees with tools', 'carving and slicing soap', 'joining stars into constellations'];
 function inventPrompt(avoid) {
   return [
-    'Nobody put an idea in the Idea Box today, so invent one yourself: a brand-new, calm, sensory game for the hands',
-    '(something you touch, catch, pinch, sweep, grow, pour, stack, tune, tidy or sculpt). Make it feel fresh and specific, with one clear core action.',
-    avoid.length ? `It must be clearly different from these recent games: ${avoid.join('; ')}.` : '',
-    `Colour hue: ${Math.floor(Math.random() * 360)} · Challenge: normal`,
+    'Nobody put an idea in the Idea Box today, so invent one yourself: a brand-new, calm, deeply satisfying sensory game for the hands.',
+    'Think of a tactile, ASMR-like pleasure (something you touch, catch, pinch, sweep, pour, stack, tune, tidy, peel, roll, knead, weave, sort or sculpt) and build the whole game around one clear core action with rich feedback: juicy motion, particles and a sound on every touch.',
+    `It must be a genuinely different kind of game from every one of these, not a reskin, recolour or variation of them: ${[...BUILT_IN, ...avoid].join('; ')}.`,
+    `Colour hue: ${Math.floor(Math.random() * 360)}, challenge: normal`,
     '',
     'Then build it. In the <meta> JSON also include "title" (2-4 words, a warm evocative name) and "pitch" (one sentence describing the game to players).',
   ].filter(Boolean).join('\n');
@@ -170,7 +175,9 @@ const fixNote = problems => `Please fix these problems and reply again in the sa
 // ── the half-price nightly build ──
 async function submitBatch(day, idea) {
   const client = new Anthropic();
-  const batch = await client.messages.batches.create({ requests: [{ custom_id: `day-${day}`, params: buildParams(idea) }] });
+  let params = buildParams(idea);
+  if (idea.invent) { const [pickRaw] = await redis([['HGETALL', PICKS]]); params = { ...params, messages: [{ role: 'user', content: inventPrompt(recentGames(pickRaw)) }] }; }
+  const batch = await client.messages.batches.create({ requests: [{ custom_id: `day-${day}`, params }] });
   await redis([['SET', `glass:batch:${day}`, JSON.stringify({ id: batch.id, at: Date.now() }), 'EX', '172800']]);
 }
 // finish a day live (full price): only when its batch failed, was refused, needs a fix, or took too long
@@ -178,7 +185,15 @@ async function finishLive(day, prior) {
   const [raw] = await redis([['HGET', PICKS, day]]);
   const idea = parse(raw);
   if (!idea || idea.none) { await redis([['DEL', `glass:building:${day}`]]); return { status: 'none' }; }
-  try { return await storeGame(day, pack(idea, await generate(idea, { prior }))); } catch (e) { return storeFail(day, e); }
+  try {
+    if (idea.invent && !idea.title) { // still to be invented: invent and build together
+      const [pickRaw] = await redis([['HGETALL', PICKS]]);
+      const out = await generate(null, { invent: true, avoid: recentGames(pickRaw), prior }), made = inventedIdea(out);
+      await redis([['HSET', PICKS, day, JSON.stringify(made)]]);
+      return await storeGame(day, pack(made, out));
+    }
+    return await storeGame(day, pack(idea, await generate(idea, { prior })));
+  } catch (e) { return storeFail(day, e); }
 }
 // Players waiting on the game poll GET /api/build; at most one of those polls every 15 seconds checks the batch.
 async function collectBatch(day, info) {
@@ -195,10 +210,12 @@ async function collectBatch(day, info) {
   let msg = null;
   if (batch.processing_status === 'ended') for await (const r of await client.messages.batches.results(info.id)) if (r.result.type === 'succeeded') msg = r.result.message;
   if (!msg || msg.stop_reason === 'refusal') return finishLive(day, null);       // errored, expired or refused: build live (with fallbacks)
-  const out = check(textOf(msg));
+  const [rawPick] = await redis([['HGET', PICKS, day]]);
+  const pick = parse(rawPick) || {}, inventing = !!(pick.invent && !pick.title);
+  const out = check(textOf(msg), inventing);
   if (!out.problems.length && msg.stop_reason !== 'max_tokens') {
-    const [raw] = await redis([['HGET', PICKS, day]]);
-    return storeGame(day, pack(parse(raw) || {}, out));
+    if (inventing) { const made = inventedIdea(out); await redis([['HSET', PICKS, day, JSON.stringify(made)]]); return storeGame(day, pack(made, out)); }
+    return storeGame(day, pack(pick, out));
   }
   return finishLive(day, { content: msg.content, fix: fixNote(msg.stop_reason === 'max_tokens' ? ['The reply was cut off; make the code shorter.'] : out.problems) });
 }
@@ -213,13 +230,15 @@ async function status(day) {
   return null;
 }
 
-// a brand-new idea from Claude, avoiding the titles of recent days
+// what recent days were about (title and pitch), so a new invention doesn't repeat one
+const recentGames = pickRaw => Object.entries(hgetall(pickRaw)).sort((a, b) => b[0].localeCompare(a[0])).map(([, v]) => parse(v))
+  .filter(p => p && p.title).slice(0, 40).map(p => p.pitch ? `${p.title} (${p.pitch.slice(0, 120)})` : p.title);
+const inventedIdea = out => ({ title: String(out.meta.title).slice(0, 32), pitch: String(out.meta.pitch).slice(0, 300), by: 'glass.timul', hue: Math.floor(Math.random() * 360), diff: 1, invent: true });
+// a brand-new idea from Claude, different from the built-in games and recent days
 async function invented() {
   const [pickRaw] = await redis([['HGETALL', PICKS]]);
-  const avoid = Object.entries(hgetall(pickRaw)).sort((a, b) => b[0].localeCompare(a[0])).map(([, v]) => parse(v)).filter(p => p && p.title).slice(0, 30).map(p => p.title);
-  const out = await generate(null, { invent: true, avoid });
-  const idea = { title: String(out.meta.title).slice(0, 32), pitch: String(out.meta.pitch).slice(0, 300), by: 'glass.timul', hue: Math.floor(Math.random() * 360), diff: 1, invent: true };
-  return { idea, out };
+  const out = await generate(null, { invent: true, avoid: recentGames(pickRaw) });
+  return { idea: inventedIdea(out), out };
 }
 
 async function buildDay(day, { live = false } = {}) {
@@ -230,7 +249,7 @@ async function buildDay(day, { live = false } = {}) {
   if (!idea || idea.none) return { status: 'none' };
   const [got] = await redis([['SET', `glass:building:${day}`, '1', 'NX', 'EX', '330']]);
   if (got !== 'OK') return { status: 'building' };
-  if (!live && !idea.invent) { // normal case: send it as a half-price batch; players see "Building the game…" meanwhile
+  if (!live) { // normal case (an idea, or an invention): send it as a half-price batch; players see "Building the game…" meanwhile
     try { await submitBatch(day, idea); await redis([['DEL', `glass:building:${day}`]]); return { status: 'building' }; }
     catch (e) { console.error('batch submit failed, building live instead', e && e.message); }
   }
@@ -267,6 +286,16 @@ module.exports = Object.assign(async (req, res) => {
     if (b.health) { // owner dashboard on a local server without the database
       if (!testBuildsOpen() && !isAdmin(b.admin)) return res.status(403).json({ error: 'owner only' });
       return res.status(200).json({ claude: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), db: hasDb(), cron: !!process.env.CRON_SECRET });
+    }
+    if (b.fill) { // owner: a day with no idea game gets a brand-new invented one (once per day, so no cap needed)
+      if (!isAdmin(b.admin)) return res.status(403).json({ error: 'owner only' });
+      const day = String(b.day || '');
+      if (!DAY.test(day)) return res.status(400).json({ error: 'bad day' });
+      const [pick, game] = await redis([['HGET', PICKS, day], ['GET', `glass:game:${day}`]]);
+      const p = parse(pick);
+      if ((p && !p.none) || game) return res.status(409).json({ error: 'already has a game' });
+      await redis([['HSET', PICKS, day, '{"invent":true}'], ['DEL', `glass:building:${day}`], ['DEL', `glass:batch:${day}`]]);
+      return res.status(200).json(await buildDay(day));
     }
     if (b.rebuild) { // owner: throw away a day's game and build it again (costs one more build)
       if (!isAdmin(b.admin)) return res.status(403).json({ error: 'owner only' });

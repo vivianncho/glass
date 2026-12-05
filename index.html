@@ -4638,7 +4638,7 @@ function setTab(t) {
 document.querySelectorAll('#tabs [data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
 function updateNext() {
   const now = new Date(), mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), m = Math.ceil((mid - now) / 60000);
-  const box = boxState.pending ? `, tomorrow’s game is drawn from ${boxState.pending} idea${boxState.pending > 1 ? 's' : ''}` : ', Idea Box is empty, so tomorrow is a glass.timul game';
+  const box = boxState.pending ? `, tomorrow’s game is drawn from ${boxState.pending} idea${boxState.pending > 1 ? 's' : ''}` : ', Idea Box is empty, so tomorrow glass.timul invents a brand-new game';
   $('#nextIn').textContent = `Next game in ${Math.floor(m / 60)}h ${m % 60}m${box}`;
 }
 setInterval(() => {
@@ -4776,7 +4776,7 @@ function renderBoxLists() {
       (ownerOn() && waiting ? `<button class="mini" data-approve="${esc(i.id)}">Approve</button>` : '') +
       (priv ? '' : `<button class="like ${on ? 'on' : ''}" data-like="${esc(i.id)}" aria-pressed="${on}" title="${on ? 'Remove your like' : 'Like this idea'}" aria-label="Like, ${n} so far"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8a2.5 2.5 0 0 1 2.5 2.5V9h5.2a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.3 20H7"/></svg><span>${n}</span></button>`) +
       (ownerOn() ? `<button class="mini del" data-remove="${esc(i.id)}" title="Remove this idea for everyone">Remove</button>` : '') + `</span></div>`;
-  }).join('') : `<p class="empty">No public ideas yet. ${boxState.pending ? 'Some ideas are private, waiting in the box. ' : ''}Tomorrow is a glass.timul game, unless you drop an idea in.</p>`;
+  }).join('') : `<p class="empty">No public ideas yet. ${boxState.pending ? 'Some ideas are private, waiting in the box. ' : ''}Tomorrow glass.timul invents a brand-new game, unless you drop an idea in.</p>`;
   if (boxState.online === false) $('#boxItems').insertAdjacentHTML('beforeend', '<p class="fine">Showing ideas saved on this device. Connect the server (see README) to share and like ideas with everyone.</p>');
   document.querySelectorAll('[data-like]').forEach(b => b.addEventListener('click', () => toggleLike(b.dataset.like, b)));
   document.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => removeIdea(b.dataset.remove)));
@@ -5042,8 +5042,9 @@ async function renderManage() {
     $('#mPlayers').textContent = `${st.days.reduce((a, d) => a + d.players, 0)} finishes`;
     $('#mDays').innerHTML = st.days.map(d => `<div class="mday"><span>${fmtDate(parseKey(d.day), { month: 'short', day: 'numeric' })}</span>` +
       `<span><b>${esc(d.title || (d.pick && d.pick.title) || (d.pick && d.pick.invent ? 'Invented game' : 'glass.timul game'))}</b><small>${d.pick ? (d.pick.invent ? 'invented' : 'from the Idea Box') : 'regular day'}, ${d.players} finished${d.reason ? `, ${esc(d.reason)}` : ''}</small></span>` +
-      `<span class="tag ${d.build}">${BUILD_TAG[d.build] || d.build}</span></div>`).join('');
-    $('#mIdeas').innerHTML = `<p class="pdesc"><b>${st.ideas.total}</b> idea${st.ideas.total === 1 ? '' : 's'} waiting in the box (${st.ideas.public} public, ${st.ideas.total - st.ideas.public} private, ${st.ideas.waiting || 0} waiting for approval). Tomorrow’s game is ${st.ideas.total ? 'drawn from these and built at half price overnight' : 'a glass.timul game, since the box is empty (no build, no cost)'}.</p>`;
+      (d.build === 'none' ? `<button class="mini" data-fill="${d.day}" title="Give this day a brand-new invented game (one build)">Invent a game</button>` : `<span class="tag ${d.build}">${BUILD_TAG[d.build] || d.build}</span>`) + `</div>`).join('');
+    $('#mDays').querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => fillDay(b.dataset.fill, b)));
+    $('#mIdeas').innerHTML = `<p class="pdesc"><b>${st.ideas.total}</b> idea${st.ideas.total === 1 ? '' : 's'} waiting in the box (${st.ideas.public} public, ${st.ideas.total - st.ideas.public} private, ${st.ideas.waiting || 0} waiting for approval). Tomorrow’s game is ${st.ideas.total ? 'drawn from these and built at half price overnight' : 'a brand-new game glass.timul invents, since the box is empty'}.</p>`;
   } else {
     $('#mPlayers').textContent = '';
     $('#mDays').innerHTML = '<p class="pdesc">Daily history and player counts show up here once the database is connected (Vercel → Storage → Upstash for Redis).</p>';
@@ -5059,6 +5060,19 @@ async function renderManage() {
   $('#mWait').querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', () => approveIdea(b.dataset.approve)));
   $('#mWait').querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => removeIdea(b.dataset.remove)));
   mm.textContent = ''; mm.className = 'imsg';
+}
+// a day that showed a built-in game gets a brand-new invented one instead (built at half price; ready in minutes)
+async function fillDay(day, btn) {
+  if (!confirm(`Give ${fmtDate(parseKey(day), { month: 'short', day: 'numeric' })} a brand-new invented game? This uses one build (about $0.10–$0.20).`)) return;
+  btn.disabled = true; btn.textContent = 'Inventing…';
+  try {
+    const r = await post(BUILD_URL, { fill: true, day, admin: OWNER }), j = await r.json().catch(() => ({}));
+    if (r.status === 403) { signOut(); toast('Your owner key stopped working. Sign in again.'); return; }
+    if (j.error === 'already has a game') toast('That day already has its own game.');
+    else if (!r.ok) throw new Error(r.status);
+    else { delete PICKS[day]; toast('Inventing it now. It’ll be ready in a few minutes.'); }
+  } catch { toast('Couldn’t reach the server. Try again.'); }
+  refreshBox(); renderManage();
 }
 async function ownerBuild(rebuild) {
   const t = todayInfo(), mm = $('#mMsg');
@@ -5266,7 +5280,7 @@ $('#testDraw').addEventListener('click', () => {
   const prev = testPick();
   const pool = [...new Map([...boxState.ideas, ...Object.values(boxState.mine), ...(prev && prev.idea && !prev.idea.invent ? [prev.idea] : [])].map(i => [i.id, i])).values()];
   const msg = $('#testMsg'); msg.textContent = ''; msg.className = 'imsg';
-  if (!pool.length) { msg.textContent = 'The box is empty. On a real day with no ideas, everyone gets one of glass.timul’s own games (free), so there’s nothing to build. Drop an idea in to test the draw.'; msg.className = 'imsg err'; return; }
+  if (!pool.length) { testInvent(); return; }   // empty box: glass.timul invents a brand-new game, just like a real day
   const w = weightedPick(pool), today = dkey(new Date());
   $('#testDraw').disabled = true;
   revealDraw(pool, w, { kicker: 'Test draw (only on this device)…', done: 'If this were midnight, today’s game would be…', after: async () => {
