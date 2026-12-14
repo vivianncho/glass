@@ -126,3 +126,9 @@ python3 -m http.server 8000
 ## Put it online
 
 It's one static `index.html`, so any static host works: GitHub Pages, Netlify Drop (https://app.netlify.com/drop) or `npx vercel`.
+
+## Usage metrics (owner only)
+
+The page sends anonymous counts to `api/ping.js`: once per browser per day it says "visited" and, after finishing the day's game, "played", plus the day this browser first opened glass. No names, ids or cookies are sent.
+
+Open `/api/metrics?key=<ADMIN_KEY>&days=30` to see daily visitors, players, new players, play rate, and day-1 and day-7 return rates. A browser counts as one player, so one child on two devices counts twice. Run `npm test` to check the math.

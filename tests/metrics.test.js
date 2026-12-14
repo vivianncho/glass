@@ -1,0 +1,14 @@
+const assert=require('assert');const p=require('../api/ping.js');const m=require('../api/metrics.js');
+const ok=()=>true;
+assert.equal(p.commandsFor({day:'2026-12-14',first:'2026-12-14',event:'visit'},ok).length,5);
+assert.equal(p.commandsFor({day:'2026-12-14',first:'2026-12-07',event:'visit'},ok).find(c=>c[0]==='HINCRBY'&&c[1].startsWith('glass:cohort'))[2],'7');
+assert.equal(p.commandsFor({day:'2026-12-14',first:'2026-12-15',event:'visit'},ok),null);
+assert.equal(p.commandsFor({day:'2026-12-14',first:'2026-12-14',event:'hack'},ok),null);
+assert.equal(p.commandsFor({day:'2026-12-14',first:'2026-12-14',event:'play'},ok).length,2);
+assert.equal(p.commandsFor({day:'1999-01-01',first:'1999-01-01',event:'visit'}),null);
+const days=['2026-12-06','2026-12-07','2026-12-13','2026-12-14'];
+const r=m.summarize(days,[{visit:10,play:8,new:10},{visit:5,play:5,new:2},{visit:4,play:3},{visit:2,play:1}],[{'0':10,'1':4,'7':3},{'0':2,'1':1},{'0':0},{'0':1}],'2026-12-14');
+assert.deepEqual(r.retention.d1,{cohort:12,returned:5,pct:41.7});
+assert.deepEqual(r.retention.d7,{cohort:12,returned:3,pct:25});
+assert.equal(r.totals.playRatePct,81);
+console.log('ok');
