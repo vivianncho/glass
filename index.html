@@ -4167,6 +4167,17 @@ const PLANS = {
   year: { price: '$14.99 / year', url: '' },
   month: { price: '$1.99 / month', url: '' },
 };
+// anonymous usage counts for the owner's metrics (api/ping.js): no ids or names, once per browser per day
+function ping(event) {
+  try {
+    const today = dkey(new Date()), flag = 'glass.ping.' + event;
+    if (localStorage.getItem(flag) === today) return;
+    let first = localStorage.getItem('glass.first');
+    if (!first) { first = today; localStorage.setItem('glass.first', first); }
+    localStorage.setItem(flag, today);
+    fetch('/api/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ day: today, first, event }), keepalive: true }).catch(() => {});
+  } catch {}
+}
 const STATS_URL = '/api/result'; // the serverless function in api/result.js (see README)
 const IDEAS_URL = '/api/suggest'; // the Idea Box, api/suggest.js
 const BUILD_URL = '/api/build';  // turns a drawn idea into a real game with Claude, api/build.js
@@ -4474,6 +4485,7 @@ function completeDay() {
   }, i * 130);
   popup(W / 2, H * 0.42, 'Day complete', '#fff', 1.4);
   fetchStats(d.key, secs, metric, score);
+  if (isToday) ping('play');
   setTimeout(showDone, 1300);
 }
 
@@ -5401,6 +5413,7 @@ addEventListener('resize', resize);
 if (document.fonts) document.fonts.ready.then(() => resize());
 resize();
 requestAnimationFrame(frame);
+ping('visit');
 </script>
 </body>
 </html>
